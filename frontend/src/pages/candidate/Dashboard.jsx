@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { testAPI, resumeAPI } from '../../api/api';
 import { useAuth } from '../../context/AuthContext';
-import { FiUploadCloud, FiFileText, FiAward, FiArrowRight, FiPlay, FiTrash2, FiX } from 'react-icons/fi';
+import { FiUploadCloud, FiFileText, FiAward, FiArrowRight, FiPlay, FiTrash2, FiX, FiBriefcase, FiZap } from 'react-icons/fi';
 import SkillsRadar from '../../components/SkillsRadar';
 import './Dashboard.css';
 
@@ -90,19 +90,8 @@ const CandidateDashboard = () => {
           <p>Analyze your resume skills and complete your customized interview assessments.</p>
         </div>
         <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
-          {enablePracticeInterview && resumes.length > 0 && (
-            <button 
-              onClick={() => {
-                const latestResume = [...resumes].sort((a, b) => new Date(b.uploaded_at) - new Date(a.uploaded_at))[0];
-                navigate(`/candidate/interview/practice/${latestResume._id}`);
-              }}
-              className="btn btn-primary"
-            >
-              Practice AI Interview
-            </button>
-          )}
-          <Link to="/candidate/upload" className="btn btn-secondary" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            <FiUploadCloud /> Upload New Resume
+          <Link to="/candidate/jobs" className="btn btn-secondary" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <FiBriefcase /> Browse Jobs
           </Link>
         </div>
       </div>
@@ -157,7 +146,7 @@ const CandidateDashboard = () => {
               {resumes.map((res) => (
                 <div key={res._id} className="list-item" style={{ display: 'flex', alignItems: 'flex-start', gap: '1rem' }}>
                   <FiFileText className="list-item-icon" style={{ marginTop: '4px' }} />
-                  <div className="list-item-details" style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                  <div className="list-item-details" style={{ flex: 1, display: 'flex', flexDirection: 'row', gap: '15px', justifyContent:'space-between' }}>
                     <div>
                       <div className="item-title">{res.filename}</div>
                       <div className="item-subtitle">
@@ -165,13 +154,6 @@ const CandidateDashboard = () => {
                       </div>
                     </div>
                     <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-                      <button 
-                        onClick={() => handleGenerateTest(res._id)} 
-                        className="btn btn-accent btn-sm"
-                        disabled={generatingTest}
-                      >
-                        {generatingTest ? 'Loading...' : 'Generate Test'}
-                      </button>
                       <button onClick={() => setSelectedResume(res)} className="btn btn-secondary btn-sm">
                         View Skills
                       </button>
@@ -208,8 +190,13 @@ const CandidateDashboard = () => {
                 return (
                   <div key={test.test_id} className="list-item">
                     <div className="list-item-details">
-                      <span className="item-title">{test.resume_filename}</span>
+                      <span className="item-title">{test.job_title || test.resume_filename}</span>
                       <div className="item-sub-row">
+                        {test.is_practice && (
+                          <span className="badge badge-warning" style={{ fontSize: '0.7rem', padding: '2px 6px', marginRight: '4px' }}>
+                            <FiZap style={{ marginRight: '2px' }} /> Practice
+                          </span>
+                        )}
                         <span className={`status-badge-inline status-${test.status}`}>
                           {test.status.replace('_', ' ')}
                         </span>

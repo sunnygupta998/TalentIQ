@@ -209,10 +209,15 @@ const Register = () => {
 
         <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '24px' }}>
           <GoogleLogin
+            key={theme}
             onSuccess={async (credentialResponse) => {
+              if (role === 'admin' && !adminSecret) {
+                setError('Admin Registration Code is required for Admin registration.');
+                return;
+              }
               setLoading(true);
               try {
-                const loggedInUser = await googleLogin(credentialResponse.credential, role);
+                const loggedInUser = await googleLogin(credentialResponse.credential, role, adminSecret);
                 if (loggedInUser.role === 'admin') {
                   navigate('/admin/dashboard');
                 } else {
@@ -229,7 +234,7 @@ const Register = () => {
             }}
             useOneTap
             shape="rectangular"
-            theme="filled_black"
+            theme={theme === 'dark' ? 'filled_black' : 'outline'}
             text="signup_with"
           />
         </div>

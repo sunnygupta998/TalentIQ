@@ -2,7 +2,7 @@ import React from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
-import { FiLogOut, FiUser, FiSettings, FiFileText, FiAward, FiPieChart, FiSun, FiMoon } from 'react-icons/fi';
+import { FiLogOut, FiUser, FiSettings, FiFileText, FiAward, FiPieChart, FiSun, FiMoon, FiBriefcase } from 'react-icons/fi';
 import './Navbar.css';
 
 const Navbar = () => {
@@ -25,7 +25,7 @@ const Navbar = () => {
     <nav className="navbar glass-card" style={{ border: 'none', borderRadius: 0, padding: '0 20px', position: 'sticky', top: 0, zIndex: 1000 }}>
       <div className="navbar-container">
         <Link to="/" className="navbar-logo" onClick={closeMenu}>
-          <span>AI</span> Interview
+          <span>Talent</span>IQ
         </Link>
         
         <button className="mobile-menu-toggle" onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}>
@@ -38,6 +38,9 @@ const Navbar = () => {
               <NavLink to="/candidate/dashboard" className={({ isActive }) => isActive ? 'nav-item active' : 'nav-item'} onClick={closeMenu}>
                 <FiPieChart /> Dashboard
               </NavLink>
+              <NavLink to="/candidate/jobs" className={({ isActive }) => isActive ? 'nav-item active' : 'nav-item'} onClick={closeMenu}>
+                <FiBriefcase /> Browse Jobs
+              </NavLink>
               <NavLink to="/candidate/upload" className={({ isActive }) => isActive ? 'nav-item active' : 'nav-item'} onClick={closeMenu}>
                 <FiFileText /> Upload Resume
               </NavLink>
@@ -46,6 +49,9 @@ const Navbar = () => {
             <>
               <NavLink to="/admin/dashboard" className={({ isActive }) => isActive ? 'nav-item active' : 'nav-item'} onClick={closeMenu}>
                 <FiPieChart /> Dashboard
+              </NavLink>
+              <NavLink to="/admin/jobs" className={({ isActive }) => isActive ? 'nav-item active' : 'nav-item'} onClick={closeMenu}>
+                <FiBriefcase /> Jobs
               </NavLink>
               <NavLink to="/admin/results" className={({ isActive }) => isActive ? 'nav-item active' : 'nav-item'} onClick={closeMenu}>
                 <FiAward /> Results

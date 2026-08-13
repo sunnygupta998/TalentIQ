@@ -44,7 +44,7 @@ export const authAPI = {
   getMe: () => API.get('/auth/me'),
   verifyEmail: (email, code) => API.post('/auth/verify-email', { email, code }),
   resendVerification: (email) => API.post('/auth/resend-verification', { email }),
-  googleLogin: (token, role) => API.post('/auth/google', { token, role }),
+  googleLogin: (token, role, adminSecret) => API.post('/auth/google', { token, role, adminSecret }),
 };
 
 export const resumeAPI = {
@@ -63,7 +63,9 @@ export const resumeAPI = {
 };
 
 export const testAPI = {
-  generate: (resumeId) => API.post(`/test/generate/${resumeId}`),
+  generate: (resumeId, jobId = null) => API.post(`/test/generate/${resumeId}`, { job_id: jobId }),
+  generateForJob: (jobId) => API.post(`/test/generate-for-job/${jobId}`),
+  generatePracticeForJob: (jobId) => API.post(`/test/generate-for-job/${jobId}/practice`),
   start: (testId) => API.post(`/test/start/${testId}`),
   submit: (id, answers, proctoringData) => API.post(`/test/submit/${id}`, { answers, proctoring: proctoringData }),
   getResults: (testId) => API.get(`/test/results/${testId}`),
@@ -76,6 +78,18 @@ export const adminAPI = {
   getResults: (page = 1, perPage = 10) => API.get(`/admin/results?page=${page}&per_page=${perPage}`),
   getCandidateResults: (candidateId) => API.get(`/admin/results/candidate/${candidateId}`),
   getDashboard: () => API.get('/admin/dashboard'),
+};
+
+export const jobsAPI = {
+  // Admin routes
+  createJob: (jobData) => API.post('/jobs/admin', jobData),
+  getAdminJobs: () => API.get('/jobs/admin'),
+  updateJob: (jobId, jobData) => API.put(`/jobs/admin/${jobId}`, jobData),
+  deleteJob: (jobId) => API.delete(`/jobs/admin/${jobId}`),
+  
+  // Public/Candidate routes
+  getActiveJobs: () => API.get('/jobs/active'),
+  getJobDetails: (jobId) => API.get(`/jobs/${jobId}`),
 };
 
 export const interviewAPI = {

@@ -1,19 +1,36 @@
 from flask import Blueprint, request, jsonify, current_app, g
-from pymongo import MongoClient
+from extensions import get_db
 from bson import ObjectId
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from auth.middleware import token_required
 from test.generator import generate_questions
 from test.grader import grade_test
+from constants import DEFAULT_SETTINGS
 
 test_bp = Blueprint('test', __name__)
+
+
+def _build_synthetic_skills(job):
+    """Builds a synthetic skills_analysis dict from job data (no resume available)."""
+    job_technologies = job.get('technologies', [])
+    experience_level = job.get('experience_level', 'Any')
+
+    exp_years_map = {'Junior': 1, 'Mid-Level': 4, 'Senior': 7, 'Any': 3}
+    exp_years = exp_years_map.get(experience_level, 3)
+
+    return {
+        'domain': job.get('title', 'Software Development'),
+        'experience_years': exp_years,
+        'skills': [{'name': tech, 'proficiency': 'intermediate'} for tech in job_technologies],
+        'suggested_topics': job_technologies
+    }
+
 
 @test_bp.route('/generate/<resume_id>', methods=['POST'])
 @token_required
 def create_test(resume_id):
     try:
-        client = MongoClient(current_app.config['MONGODB_URI'])
-        db = client[current_app.config['DB_NAME']]
+        db = get_db()
         
         # Check if resume exists and belongs to user
         resume = db.resumes.find_one({'_id': ObjectId(resume_id)})
@@ -47,24 +64,30 @@ def create_test(resume_id):
         # Get settings (or default)
         settings = db.settings.find_one()
         if not settings:
-            settings = {
-                'questions_per_test': 20,
-                'time_limit_minutes': 30,
-                'pass_percentage': 60,
-                'difficulty_mix': {'easy': 30, 'medium': 50, 'hard': 20}
-            }
+            settings = dict(DEFAULT_SETTINGS)
             
+        # Get job context if provided
+        data = request.get_json() or {}
+        job_id = data.get('job_id')
+        job_context = None
+        
+        if job_id:
+            job = db.jobs.find_one({'_id': ObjectId(job_id)})
+            if job:
+                job_context = job
+
         # Generate MCQs using AI
-        questions = generate_questions(resume['skills_analysis'], settings)
+        questions = generate_questions(resume['skills_analysis'], settings, job_context)
         
         test_doc = {
             'user_id': ObjectId(g.user['_id']),
             'resume_id': ObjectId(resume_id),
+            'job_id': ObjectId(job_id) if job_id else None,
             'questions': questions,
             'time_limit_minutes': settings.get('time_limit_minutes', 30),
             'pass_percentage': settings.get('pass_percentage', 60),
             'status': 'pending',
-            'created_at': datetime.utcnow()
+            'created_at': datetime.now(timezone.utc)
         }
         
         result = db.tests.insert_one(test_doc)
@@ -79,14 +102,131 @@ def create_test(resume_id):
         
     except Exception as e:
         print(f"Error in create_test: {str(e)}")
-        return jsonify({'message': f'Failed to generate test: {str(e)}'}), 500
+        return jsonify({'message': 'An internal error occurred while generating the test.'}), 500
+
+@test_bp.route('/generate-for-job/<job_id>', methods=['POST'])
+@token_required
+def create_test_for_job(job_id):
+    try:
+        db = get_db()
+        
+        # Verify job exists and is active
+        job = db.jobs.find_one({'_id': ObjectId(job_id)})
+        if not job:
+            return jsonify({'message': 'Job not found'}), 404
+        if not job.get('is_active', True):
+            return jsonify({'message': 'This job posting is no longer active'}), 400
+            
+        # Check if candidate already has a test for this job (one attempt only)
+        existing_test = db.tests.find_one({
+            'user_id': ObjectId(g.user['_id']),
+            'job_id': ObjectId(job_id),
+            'resume_id': None
+        })
+        if existing_test:
+            if existing_test.get('status') == 'completed':
+                return jsonify({
+                    'message': 'You have already taken the assessment for this job. Retakes are not allowed.',
+                    'test_id': str(existing_test['_id']),
+                    'status': 'completed'
+                }), 400
+            else:
+                return jsonify({
+                    'message': 'Assessment already exists for this job',
+                    'test_id': str(existing_test['_id']),
+                    'status': existing_test.get('status')
+                }), 200
+        
+        # Get settings
+        settings = db.settings.find_one()
+        if not settings:
+            settings = dict(DEFAULT_SETTINGS)
+            
+        # Build synthetic skills_analysis from job data
+        synthetic_skills = _build_synthetic_skills(job)
+        
+        # Generate MCQs using AI with job as primary context
+        questions = generate_questions(synthetic_skills, settings, job)
+        
+        test_doc = {
+            'user_id': ObjectId(g.user['_id']),
+            'resume_id': None,
+            'job_id': ObjectId(job_id),
+            'questions': questions,
+            'time_limit_minutes': settings.get('time_limit_minutes', 30),
+            'pass_percentage': settings.get('pass_percentage', 60),
+            'status': 'pending',
+            'created_at': datetime.now(timezone.utc)
+        }
+        
+        result = db.tests.insert_one(test_doc)
+        test_id = str(result.inserted_id)
+        
+        return jsonify({
+            'message': 'Assessment generated successfully based on job requirements',
+            'test_id': test_id,
+            'question_count': len(questions),
+            'time_limit_minutes': test_doc['time_limit_minutes']
+        }), 201
+        
+    except Exception as e:
+        print(f"Error in create_test_for_job: {str(e)}")
+        return jsonify({'message': 'An internal error occurred while generating the assessment.'}), 500
+
+@test_bp.route('/generate-for-job/<job_id>/practice', methods=['POST'])
+@token_required
+def create_practice_test_for_job(job_id):
+    """Generates a practice test for a job — unlimited attempts, hidden from admin."""
+    try:
+        db = get_db()
+
+        # Check if practice interviews are enabled
+        settings = db.settings.find_one() or {}
+        if not settings.get('enable_practice_interview', True):
+            return jsonify({'message': 'Practice mode is currently disabled by the admin'}), 403
+
+        # Verify job exists and is active
+        job = db.jobs.find_one({'_id': ObjectId(job_id)})
+        if not job:
+            return jsonify({'message': 'Job not found'}), 404
+
+        # Build synthetic skills_analysis from job data
+        synthetic_skills = _build_synthetic_skills(job)
+
+        # Generate MCQs (no deduplication — unlimited practice)
+        questions = generate_questions(synthetic_skills, settings, job)
+
+        test_doc = {
+            'user_id': ObjectId(g.user['_id']),
+            'resume_id': None,
+            'job_id': ObjectId(job_id),
+            'questions': questions,
+            'time_limit_minutes': settings.get('time_limit_minutes', 30),
+            'pass_percentage': settings.get('pass_percentage', 60),
+            'status': 'pending',
+            'is_practice': True,
+            'created_at': datetime.now(timezone.utc)
+        }
+
+        result = db.tests.insert_one(test_doc)
+        test_id = str(result.inserted_id)
+
+        return jsonify({
+            'message': 'Practice assessment generated',
+            'test_id': test_id,
+            'question_count': len(questions),
+            'time_limit_minutes': test_doc['time_limit_minutes']
+        }), 201
+
+    except Exception as e:
+        print(f"Error in create_practice_test_for_job: {str(e)}")
+        return jsonify({'message': 'An internal error occurred while generating the practice assessment.'}), 500
 
 @test_bp.route('/start/<test_id>', methods=['POST'])
 @token_required
 def start_test(test_id):
     try:
-        client = MongoClient(current_app.config['MONGODB_URI'])
-        db = client[current_app.config['DB_NAME']]
+        db = get_db()
         
         test = db.tests.find_one({'_id': ObjectId(test_id)})
         if not test:
@@ -103,7 +243,7 @@ def start_test(test_id):
         if test.get('status') == 'pending':
             update_data = {
                 'status': 'in_progress',
-                'started_at': datetime.utcnow()
+                'started_at': datetime.now(timezone.utc)
             }
             db.tests.update_one({'_id': ObjectId(test_id)}, {'$set': update_data})
             started_at = update_data['started_at']
@@ -130,14 +270,14 @@ def start_test(test_id):
         }), 200
         
     except Exception as e:
-        return jsonify({'message': f'Failed to start test: {str(e)}'}), 500
+        print(f"Error in start_test: {str(e)}")
+        return jsonify({'message': 'An internal error occurred while starting the test.'}), 500
 
 @test_bp.route('/submit/<test_id>', methods=['POST'])
 @token_required
 def submit_test(test_id):
     try:
-        client = MongoClient(current_app.config['MONGODB_URI'])
-        db = client[current_app.config['DB_NAME']]
+        db = get_db()
         
         test = db.tests.find_one({'_id': ObjectId(test_id)})
         if not test:
@@ -160,7 +300,7 @@ def submit_test(test_id):
         if started_at:
             time_limit = timedelta(minutes=test.get('time_limit_minutes', 30))
             buffer = timedelta(minutes=2)
-            if datetime.utcnow() > (started_at + time_limit + buffer):
+            if datetime.now(timezone.utc) > (started_at.replace(tzinfo=timezone.utc) + time_limit + buffer):
                 # Optionally auto-submit or log warning, let's process anyway but mark it
                 print("Submission received after time limit expired.")
                 
@@ -194,7 +334,7 @@ def submit_test(test_id):
             'passed': grading['passed'],
             'topic_breakdown': grading['topic_breakdown'],
             'details': grading['details'],
-            'submitted_at': datetime.utcnow()
+            'submitted_at': datetime.now(timezone.utc)
         }
         
         result_insert = db.results.insert_one(result_doc)
@@ -205,7 +345,7 @@ def submit_test(test_id):
             {'_id': ObjectId(test_id)},
             {'$set': {
                 'status': 'completed',
-                'completed_at': datetime.utcnow(),
+                'completed_at': datetime.now(timezone.utc),
                 'result_id': ObjectId(result_id)
             }}
         )
@@ -221,14 +361,13 @@ def submit_test(test_id):
         
     except Exception as e:
         print(f"Error in submit_test: {str(e)}")
-        return jsonify({'message': f'Failed to submit test: {str(e)}'}), 500
+        return jsonify({'message': 'An internal error occurred while submitting the test.'}), 500
 
 @test_bp.route('/results/<test_id>', methods=['GET'])
 @token_required
 def get_test_results(test_id):
     try:
-        client = MongoClient(current_app.config['MONGODB_URI'])
-        db = client[current_app.config['DB_NAME']]
+        db = get_db()
         
         test = db.tests.find_one({'_id': ObjectId(test_id)})
         if not test:
@@ -277,14 +416,14 @@ def get_test_results(test_id):
         return jsonify({'results': result}), 200
         
     except Exception as e:
-        return jsonify({'message': f'Failed to retrieve results: {str(e)}'}), 500
+        print(f"Error in get_test_results: {str(e)}")
+        return jsonify({'message': 'An internal error occurred while retrieving results.'}), 500
 
 @test_bp.route('/my-tests', methods=['GET'])
 @token_required
 def my_tests():
     try:
-        client = MongoClient(current_app.config['MONGODB_URI'])
-        db = client[current_app.config['DB_NAME']]
+        db = get_db()
         
         # Fetch tests with result information
         tests = list(db.tests.find({'user_id': ObjectId(g.user['_id'])}))
@@ -306,18 +445,31 @@ def my_tests():
                     }
                     
             # Get associated resume filename
-            resume = db.resumes.find_one({'_id': t.get('resume_id')}, {'filename': 1})
-            filename = resume.get('filename', 'Unknown Resume') if resume else 'Deleted Resume'
+            if t.get('resume_id'):
+                resume = db.resumes.find_one({'_id': t.get('resume_id')}, {'filename': 1})
+                filename = resume.get('filename', 'Unknown Resume') if resume else 'Deleted Resume'
+            else:
+                filename = 'Direct Application'
             
             # Fetch interview decision
             interview = db.interviews.find_one({'test_id': t['_id']})
             interview_decision = interview.get('decision') if interview else 'Not Started'
             
+            # Fetch job details if applicable
+            job_title = 'General Assessment'
+            if t.get('job_id'):
+                job = db.jobs.find_one({'_id': t['job_id']}, {'title': 1})
+                if job:
+                    job_title = job.get('title')
+                    
             sanitized_tests.append({
                 'test_id': test_id,
                 'resume_id': str(t.get('resume_id')),
+                'job_id': str(t.get('job_id')) if t.get('job_id') else None,
+                'job_title': job_title,
                 'resume_filename': filename,
                 'status': t.get('status'),
+                'is_practice': t.get('is_practice', False),
                 'time_limit_minutes': t.get('time_limit_minutes'),
                 'created_at': t.get('created_at').isoformat() if t.get('created_at') else None,
                 'results': score_data,
@@ -327,4 +479,5 @@ def my_tests():
         return jsonify({'tests': sanitized_tests}), 200
         
     except Exception as e:
-        return jsonify({'message': f'Failed to retrieve tests: {str(e)}'}), 500
+        print(f"Error in my_tests: {str(e)}")
+        return jsonify({'message': 'An internal error occurred while retrieving tests.'}), 500

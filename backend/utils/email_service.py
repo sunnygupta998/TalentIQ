@@ -19,7 +19,7 @@ def send_transactional_email(to_email, to_name, subject, html_content):
     # Initialize the Transactional Emails API instance
     api_instance = sib_api_v3_sdk.TransactionalEmailsApi(sib_api_v3_sdk.ApiClient(configuration))
     
-    sender = {"name": "AI Interview System", "email": sender_email}
+    sender = {"name": "TalentIQ", "email": sender_email}
     to = [{"email": to_email, "name": to_name}]
     
     send_smtp_email = sib_api_v3_sdk.SendSmtpEmail(
@@ -39,9 +39,9 @@ def send_transactional_email(to_email, to_name, subject, html_content):
 
 def send_candidate_results_email(to_email, to_name, score, decision, feedback):
     """
-    Formats and sends the final AI Interview results to the candidate.
+    Formats and sends the final TalentIQ results to the candidate.
     """
-    subject = "Your AI Interview Results are Ready!"
+    subject = "Your TalentIQ Assessment Results are Ready!"
     
     color = "#00b894" if decision == "Selected" else "#ff7675"
     
@@ -49,7 +49,7 @@ def send_candidate_results_email(to_email, to_name, score, decision, feedback):
     <html>
         <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px;">
             <div style="text-align: center; margin-bottom: 30px;">
-                <h1 style="color: #2d3436;">AI Interview System</h1>
+                <h1 style="color: #2d3436;">TalentIQ</h1>
             </div>
             
             <p>Hi {to_name},</p>
@@ -67,7 +67,7 @@ def send_candidate_results_email(to_email, to_name, score, decision, feedback):
                 You can log in to your dashboard at any time to view your detailed granular feedback, strengths, and areas for improvement.
             </p>
             
-            <p>Best regards,<br>The Recruitment Team</p>
+            <p>Best regards,<br>The TalentIQ Team</p>
         </body>
     </html>
     """
@@ -84,11 +84,11 @@ def send_otp_email(to_email, to_name, otp_code):
     <html>
         <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px;">
             <div style="text-align: center; margin-bottom: 30px;">
-                <h1 style="color: #2d3436;">AI Interview System</h1>
+                <h1 style="color: #2d3436;">TalentIQ</h1>
             </div>
             
             <p>Hi {to_name},</p>
-            <p>Welcome to the AI Interview System! To complete your registration, please verify your email address using the code below:</p>
+            <p>Welcome to TalentIQ! To complete your registration, please verify your email address using the code below:</p>
             
             <div style="background: #f8f9fa; padding: 20px; border-radius: 8px; margin: 20px 0; text-align: center;">
                 <h2 style="margin: 0; color: #0984e3; font-size: 32px; letter-spacing: 5px;">{otp_code}</h2>

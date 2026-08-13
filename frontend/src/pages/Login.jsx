@@ -64,7 +64,7 @@ const Login = () => {
       <div className="auth-card glass-card animate-slide-up">
         <div className="auth-header">
           <h2>Welcome Back</h2>
-          <p>Login to access your AI Interview portal</p>
+          <p>Login to access your TalentIQ portal</p>
         </div>
 
         {error && (

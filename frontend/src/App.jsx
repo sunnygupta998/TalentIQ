@@ -11,6 +11,7 @@ import VerifyEmail from './pages/VerifyEmail';
 
 // Candidate Pages
 import CandidateDashboard from './pages/candidate/Dashboard';
+import BrowseJobs from './pages/candidate/BrowseJobs';
 import UploadResume from './pages/candidate/UploadResume';
 import TakeTest from './pages/candidate/TakeTest';
 import ViewResults from './pages/candidate/ViewResults';
@@ -20,6 +21,7 @@ import LiveInterview from './pages/candidate/LiveInterview';
 import AdminDashboard from './pages/admin/Dashboard';
 import AllResults from './pages/admin/AllResults';
 import Settings from './pages/admin/Settings';
+import JobsList from './pages/admin/JobsList';
 
 // Helper Redirect Component for / path
 const RootRedirect = () => {
@@ -53,6 +55,14 @@ function App() {
             element={
               <ProtectedRoute allowedRoles={['candidate']}>
                 <CandidateDashboard />
+              </ProtectedRoute>
+            } 
+          />
+          <Route 
+            path="/candidate/jobs" 
+            element={
+              <ProtectedRoute allowedRoles={['candidate']}>
+                <BrowseJobs />
               </ProtectedRoute>
             } 
           />
@@ -113,6 +123,14 @@ function App() {
             element={
               <ProtectedRoute allowedRoles={['admin']}>
                 <AllResults />
+              </ProtectedRoute>
+            } 
+          />
+          <Route 
+            path="/admin/jobs" 
+            element={
+              <ProtectedRoute allowedRoles={['admin']}>
+                <JobsList />
               </ProtectedRoute>
             } 
           />

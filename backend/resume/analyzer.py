@@ -1,22 +1,8 @@
+# pyrefly: ignore [missing-import]
 import google.generativeai as genai
-from groq import Groq
 import json
 from flask import current_app
-
-def _get_gemini_model():
-    """Returns a configured Gemini model, or None if key is missing."""
-    api_key = current_app.config.get('GEMINI_API_KEY')
-    if not api_key:
-        return None
-    genai.configure(api_key=api_key)
-    return genai.GenerativeModel('gemini-2.0-flash')
-
-def _get_groq_client():
-    """Returns a configured Groq client, or None if key is missing."""
-    api_key = current_app.config.get('GROQ_API_KEY')
-    if not api_key:
-        return None
-    return Groq(api_key=api_key)
+from utils.ai_clients import get_gemini_model, get_groq_client
 
 RESUME_SYSTEM_PROMPT = (
     "You are an expert recruitment AI assistant. Your task is to analyze candidate resumes and extract technical information "
@@ -53,7 +39,7 @@ FALLBACK_RESULT = {
 
 def _analyze_with_gemini(resume_text):
     """Try analyzing with Gemini first (higher quality)."""
-    model = _get_gemini_model()
+    model = get_gemini_model()
     if not model:
         raise ValueError("GEMINI_API_KEY not configured, skipping to Groq.")
     
@@ -69,7 +55,7 @@ def _analyze_with_gemini(resume_text):
 
 def _analyze_with_groq(resume_text):
     """Fallback: analyze with Groq Llama (ultra-fast)."""
-    client = _get_groq_client()
+    client = get_groq_client()
     if not client:
         raise ValueError("GROQ_API_KEY not configured either. Cannot analyze resume.")
     

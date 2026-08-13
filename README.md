@@ -1,4 +1,4 @@
-# AI Interview Question System 🤖💼
+# TalentIQ 🤖💼
 
 A full-stack, AI-powered recruitment assessment platform. Candidates upload their resumes in PDF format, the system scans the text to extract technical skills and domain experience using the **Groq Llama 3.3 70B** model, generates custom technical Multiple-Choice Questions (MCQs) aligned with their expertise, and auto-grades results upon submission.
 
@@ -99,7 +99,7 @@ Before running the system, make sure you have:
 
 
 # 1. Navigate to the backend folder
-cd "d:\Apps\Sunny\Sunny\AI Interview System\backend"
+cd "d:\Apps\Sunny\Sunny\TalentIQ\backend"
 
 # 2. Activate the virtual environment
 venv\Scripts\activate

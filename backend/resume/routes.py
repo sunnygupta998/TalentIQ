@@ -1,8 +1,8 @@
 import os
 from flask import Blueprint, request, jsonify, current_app, g
-from pymongo import MongoClient
+from extensions import get_db
 from bson import ObjectId
-from datetime import datetime
+from datetime import datetime, timezone
 from auth.middleware import token_required
 from resume.parser import extract_text_from_pdf
 from resume.analyzer import analyze_resume
@@ -37,7 +37,7 @@ def upload_resume():
         
         filename = secure_filename(file.filename)
         # Append timestamp to filename to prevent collisions
-        timestamp = datetime.utcnow().strftime('%Y%m%d%H%M%S')
+        timestamp = datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')
         unique_filename = f"{timestamp}_{filename}"
         file_path = os.path.join(uploads_dir, unique_filename)
         
@@ -49,7 +49,7 @@ def upload_resume():
         if not raw_text.strip():
             return jsonify({'message': 'Failed to extract text from the PDF file (it might be scanned or empty)'}), 400
             
-        # Analyze resume using Groq
+        # Analyze resume using Groq/Gemini
         skills_analysis = analyze_resume(raw_text)
         
         # Upload to Cloudinary
@@ -71,8 +71,7 @@ def upload_resume():
             os.remove(file_path)
         
         # Store in MongoDB
-        client = MongoClient(current_app.config['MONGODB_URI'])
-        db = client[current_app.config['DB_NAME']]
+        db = get_db()
         
         resume_doc = {
             'user_id': ObjectId(g.user['_id']),
@@ -81,7 +80,7 @@ def upload_resume():
             'cloudinary_public_id': cloudinary_public_id,
             'raw_text': raw_text,
             'skills_analysis': skills_analysis,
-            'uploaded_at': datetime.utcnow()
+            'uploaded_at': datetime.now(timezone.utc)
         }
         
         result = db.resumes.insert_one(resume_doc)
@@ -95,14 +94,13 @@ def upload_resume():
         
     except Exception as e:
         print(f"Error in upload_resume: {str(e)}")
-        return jsonify({'message': f'Failed to process resume: {str(e)}'}), 500
+        return jsonify({'message': 'Failed to process resume'}), 500
 
 @resume_bp.route('/my-resumes', methods=['GET'])
 @token_required
 def my_resumes():
     try:
-        client = MongoClient(current_app.config['MONGODB_URI'])
-        db = client[current_app.config['DB_NAME']]
+        db = get_db()
         
         resumes = list(db.resumes.find({
             'user_id': ObjectId(g.user['_id']), 
@@ -126,14 +124,14 @@ def my_resumes():
         }), 200
         
     except Exception as e:
-        return jsonify({'message': f'Failed to retrieve resumes: {str(e)}'}), 500
+        print(f"Error retrieving resumes: {str(e)}")
+        return jsonify({'message': 'Failed to retrieve resumes'}), 500
 
 @resume_bp.route('/analysis/<resume_id>', methods=['GET'])
 @token_required
 def get_analysis(resume_id):
     try:
-        client = MongoClient(current_app.config['MONGODB_URI'])
-        db = client[current_app.config['DB_NAME']]
+        db = get_db()
         
         resume = db.resumes.find_one({'_id': ObjectId(resume_id)})
         
@@ -152,14 +150,14 @@ def get_analysis(resume_id):
         }), 200
         
     except Exception as e:
-        return jsonify({'message': f'Failed to retrieve analysis: {str(e)}'}), 500
+        print(f"Error retrieving analysis: {str(e)}")
+        return jsonify({'message': 'Failed to retrieve analysis'}), 500
 
 @resume_bp.route('/<resume_id>', methods=['DELETE'])
 @token_required
 def delete_resume(resume_id):
     try:
-        client = MongoClient(current_app.config['MONGODB_URI'])
-        db = client[current_app.config['DB_NAME']]
+        db = get_db()
         
         resume = db.resumes.find_one({'_id': ObjectId(resume_id)})
         
@@ -173,10 +171,11 @@ def delete_resume(resume_id):
         # Soft delete instead of physical deletion so admins can still view it
         db.resumes.update_one(
             {'_id': ObjectId(resume_id)},
-            {'$set': {'is_deleted': True, 'deleted_at': datetime.utcnow()}}
+            {'$set': {'is_deleted': True, 'deleted_at': datetime.now(timezone.utc)}}
         )
         
         return jsonify({'message': 'Resume deleted successfully'}), 200
         
     except Exception as e:
-        return jsonify({'message': f'Failed to delete resume: {str(e)}'}), 500
+        print(f"Error deleting resume: {str(e)}")
+        return jsonify({'message': 'Failed to delete resume'}), 500

@@ -83,10 +83,10 @@ export const AuthProvider = ({ children }) => {
     setUser(null);
   };
 
-  const googleLogin = async (googleToken, role = 'candidate') => {
+  const googleLogin = async (googleToken, role = 'candidate', adminSecret = '') => {
     setLoading(true);
     try {
-      const res = await authAPI.googleLogin(googleToken, role);
+      const res = await authAPI.googleLogin(googleToken, role, adminSecret);
       const { token: receivedToken, user: receivedUser } = res.data;
       
       localStorage.setItem('ai_interview_token', receivedToken);

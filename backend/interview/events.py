@@ -1,12 +1,12 @@
 import os
 import io
+import base64
 from flask_socketio import emit
 from flask import request
-from extensions import socketio
-from pymongo import MongoClient
-import config
+from extensions import socketio, get_db
 from bson import ObjectId
-from interview.bot import transcribe_audio, generate_speech, _get_client
+from interview.bot import transcribe_audio, generate_speech
+from utils.ai_clients import get_groq_client
 
 # Store active connections to map socket to interview
 # Key: socket.id, Value: interview_id
@@ -42,8 +42,7 @@ def handle_submit_audio(data):
         emit('error', {'message': 'Missing data'})
         return
         
-    client = MongoClient(config.MONGODB_URI)
-    db = client[config.DB_NAME]
+    db = get_db()
     
     interview = db.interviews.find_one({'_id': ObjectId(interview_id)})
     if not interview:
@@ -93,7 +92,11 @@ def handle_submit_audio(data):
         for msg in transcript:
             messages.append({"role": "assistant" if msg['role'] == 'ai' else "user", "content": msg['content']})
 
-        groq_client = _get_client()
+        groq_client = get_groq_client()
+        if not groq_client:
+            emit('error', {'message': 'GROQ_API_KEY is not configured'})
+            return
+
         stream = groq_client.chat.completions.create(
             messages=messages,
             model="llama-3.3-70b-versatile",
@@ -120,11 +123,9 @@ def handle_submit_audio(data):
         
         # 4. Generate TTS
         emit('status_update', {'status': 'speaking'})
-        # Notice we still attempt TTS (it falls back if Groq doesn't support it)
         audio_content = generate_speech(full_response, language)
         
         if audio_content:
-            import base64
             b64_audio = base64.b64encode(audio_content).decode('utf-8')
             emit('tts_audio', {'audio': b64_audio})
         else:
@@ -135,4 +136,4 @@ def handle_submit_audio(data):
         
     except Exception as e:
         print(f"Error in submit_audio socket: {str(e)}")
-        emit('error', {'message': str(e)})
+        emit('error', {'message': 'An error occurred processing your audio response.'})

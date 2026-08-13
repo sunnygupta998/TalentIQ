@@ -1,29 +1,56 @@
+# pyrefly: ignore [missing-import]
 from groq import Groq
 import google.generativeai as genai
 import json
 from flask import current_app
+from utils.ai_clients import get_gemini_model, get_groq_client
 
-def _get_client():
-    """Returns a configured Groq client for real-time interview functions."""
-    api_key = current_app.config.get('GROQ_API_KEY')
-    if not api_key:
-        raise ValueError("GROQ_API_KEY is not configured in backend settings.")
-    return Groq(api_key=api_key)
 
-def _get_gemini_model():
-    """Returns a configured Gemini model for quality-critical functions."""
-    api_key = current_app.config.get('GEMINI_API_KEY')
-    if not api_key:
-        return None
-    genai.configure(api_key=api_key)
-    return genai.GenerativeModel('gemini-2.0-flash')
+def _get_language_instruction(language):
+    """Returns the language instruction string for AI prompts."""
+    if language.lower() == 'hindi':
+        return "Respond entirely in Hindi (written in Devanagari script)."
+    elif language.lower() == 'both':
+        return "Respond in a mix of Hindi and English (Hinglish, conversational)."
+    return "Respond entirely in English."
+
+
+def _build_job_instruction(job_context, purpose='question'):
+    """
+    Builds the job-specific instruction block for AI prompts.
+    purpose: 'question' for interview questions, 'evaluation' for grading.
+    """
+    if not job_context:
+        return ""
+
+    job_title = job_context.get('title', 'Software Engineer')
+    job_tech = ", ".join(job_context.get('technologies', []))
+
+    if purpose == 'evaluation':
+        return (
+            f"Note: This candidate applied for the role of '{job_title}' requiring {job_tech}. "
+            "Please grade them strictly against the suitability for this specific role.\n"
+        )
+
+    # For question generation
+    custom_q = job_context.get('custom_questions', [])
+    custom_str = " Make sure to cover these custom areas eventually: " + ", ".join(custom_q) if custom_q else ""
+
+    return (
+        f"You are interviewing the candidate for the specific role of '{job_title}'. "
+        f"The required technologies for this role are: {job_tech}.{custom_str}\n"
+    )
+
 
 def transcribe_audio(audio_bytes, language='English'):
     """
     Transcribes an audio file using Groq's Whisper API.
     Stays on Groq for ultra-fast real-time transcription.
     """
-    client = _get_client()
+    client = get_groq_client()
+    if not client:
+        raise ValueError("GROQ_API_KEY is not configured in backend settings.")
+
     try:
         lang_code = "en"
         if language.lower() == 'hindi':
@@ -53,25 +80,24 @@ def transcribe_audio(audio_bytes, language='English'):
         print(f"Error transcribing audio: {str(e)}")
         return f"Transcription error: {str(e)}"
 
-def generate_first_question(resume_skills, domain, language='English'):
+def generate_first_question(resume_skills, domain, language='English', job_context=None):
     """
     Generates the first question for the live interview.
     Stays on Groq for ultra-fast real-time response.
     """
-    client = _get_client()
-    
-    lang_instruction = "Respond entirely in English."
-    if language.lower() == 'hindi':
-        lang_instruction = "Respond entirely in Hindi (written in Devanagari script)."
-    elif language.lower() == 'both':
-        lang_instruction = "Respond in a mix of Hindi and English (Hinglish, conversational)."
+    client = get_groq_client()
+    if not client:
+        raise ValueError("GROQ_API_KEY is not configured in backend settings.")
 
+    lang_instruction = _get_language_instruction(language)
     skills_str = ", ".join([s.get('name', '') for s in resume_skills.get('skills', [])])
+    job_instruction = _build_job_instruction(job_context, purpose='question')
     
     system_prompt = (
         "You are an expert technical interviewer conducting a live voice interview with a candidate. "
         "The candidate has just joined the call. You need to greet them briefly and ask the first technical question "
         f"based on their domain ({domain}) and skills ({skills_str}).\n\n"
+        f"{job_instruction}"
         f"CRITICAL INSTRUCTION: {lang_instruction}\n\n"
         "Keep your response concise and conversational (under 3 sentences). Do not provide answers, just the question. "
         "Do not include any placeholders like [Candidate Name]."
@@ -91,18 +117,16 @@ def generate_first_question(resume_skills, domain, language='English'):
             return "नमस्ते! कृपया मुझे अपने पिछले प्रोजेक्ट के बारे में बताएं।"
         return "Hello! Please tell me about your most recent technical project."
 
-def generate_next_question(transcript, language='English'):
+def generate_next_question(transcript, language='English', job_context=None):
     """
     Generates the next question based on the interview transcript.
     Stays on Groq for ultra-fast real-time conversation.
     """
-    client = _get_client()
-    
-    lang_instruction = "Respond entirely in English."
-    if language.lower() == 'hindi':
-        lang_instruction = "Respond entirely in Hindi (written in Devanagari script)."
-    elif language.lower() == 'both':
-        lang_instruction = "Respond in a mix of Hindi and English (Hinglish, conversational)."
+    client = get_groq_client()
+    if not client:
+        raise ValueError("GROQ_API_KEY is not configured in backend settings.")
+
+    lang_instruction = _get_language_instruction(language)
 
     # Format transcript for prompt
     formatted_transcript = ""
@@ -110,11 +134,14 @@ def generate_next_question(transcript, language='English'):
         role = "Interviewer" if msg['role'] == 'ai' else "Candidate"
         formatted_transcript += f"{role}: {msg['content']}\n"
 
+    job_instruction = _build_job_instruction(job_context, purpose='question')
+
     system_prompt = (
         "You are an expert technical interviewer conducting a live voice interview. "
         "Below is the recent transcript of the conversation.\n"
         "Evaluate the candidate's last answer. If it was good, acknowledge it briefly and ask a follow-up question or move to a new topic. "
         "If it was incorrect, politely correct them and move on.\n\n"
+        f"{job_instruction}"
         f"CRITICAL INSTRUCTION: {lang_instruction}\n\n"
         "Keep your response concise and conversational (under 3 sentences). Ask exactly ONE clear question at the end."
     )
@@ -138,7 +165,7 @@ def generate_next_question(transcript, language='English'):
 
 def _evaluate_with_gemini(formatted_transcript, system_prompt):
     """Try evaluating with Gemini (higher quality grading)."""
-    model = _get_gemini_model()
+    model = get_gemini_model()
     if not model:
         raise ValueError("GEMINI_API_KEY not configured, skipping to Groq.")
     
@@ -154,7 +181,10 @@ def _evaluate_with_gemini(formatted_transcript, system_prompt):
 
 def _evaluate_with_groq(formatted_transcript, system_prompt):
     """Fallback: evaluate with Groq Llama."""
-    client = _get_client()
+    client = get_groq_client()
+    if not client:
+        raise ValueError("GROQ_API_KEY not configured either. Cannot evaluate.")
+
     response = client.chat.completions.create(
         messages=[
             {"role": "system", "content": system_prompt},
@@ -167,7 +197,7 @@ def _evaluate_with_groq(formatted_transcript, system_prompt):
     )
     return json.loads(response.choices[0].message.content)
 
-def evaluate_interview(transcript, language='English'):
+def evaluate_interview(transcript, language='English', job_context=None):
     """
     Evaluates the full interview transcript and makes a hiring decision.
     Tries Gemini first (smarter grading), falls back to Groq if rate limited.
@@ -177,11 +207,14 @@ def evaluate_interview(transcript, language='English'):
     for msg in transcript:
         role = "Interviewer" if msg['role'] == 'ai' else "Candidate"
         formatted_transcript += f"{role}: {msg['content']}\n"
+        
+    job_instruction = _build_job_instruction(job_context, purpose='evaluation')
 
     system_prompt = (
         "You are an expert technical recruiter evaluating a candidate's live voice interview performance. "
         "Review the following interview transcript and decide if the candidate should be 'Selected' or 'Not Selected'. "
         "Provide a comprehensive grading rubric based on their technical accuracy, communication skills, and confidence.\n\n"
+        f"{job_instruction}"
         "You MUST return ONLY a valid JSON object with EXACTLY the following structure:\n"
         "{\n"
         "  \"technical_score\": 85,\n"
@@ -228,7 +261,10 @@ def generate_speech(text, language='English'):
     Generates speech audio from text using Groq TTS.
     Stays on Groq for real-time voice generation.
     """
-    client = _get_client()
+    client = get_groq_client()
+    if not client:
+        return None
+
     try:
         response = client.audio.speech.create(
             model="canopylabs/orpheus-v1-english",

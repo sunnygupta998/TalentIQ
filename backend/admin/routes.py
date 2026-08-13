@@ -1,37 +1,86 @@
 from flask import Blueprint, request, jsonify, current_app, g
-from pymongo import MongoClient
+from extensions import get_db
 from bson import ObjectId
 from auth.middleware import token_required, admin_required
+from constants import DEFAULT_SETTINGS
 
 admin_bp = Blueprint('admin', __name__)
+
+
+def _format_result_record(db, result, include_candidate=True):
+    """
+    Formats a raw result document into a clean API response dict.
+    Resolves user, resume, job, and interview references.
+    """
+    formatted = {
+        'result_id': str(result['_id']),
+        'test_id': str(result['test_id']),
+        'score': result.get('score'),
+        'total': result.get('total'),
+        'percentage': result.get('percentage'),
+        'passed': result.get('passed'),
+        'submitted_at': result.get('submitted_at').isoformat() if result.get('submitted_at') else None
+    }
+
+    # Candidate info
+    if include_candidate:
+        user = db.users.find_one({'_id': result.get('user_id')}, {'name': 1, 'email': 1})
+        formatted['candidate'] = {
+            'id': str(result['user_id']),
+            'name': user.get('name') if user else 'Unknown',
+            'email': user.get('email') if user else 'Unknown'
+        }
+
+    # Resume info
+    test = db.tests.find_one({'_id': result.get('test_id')}, {'resume_id': 1, 'job_id': 1})
+    resume_filename = "Deleted"
+    resume_url = None
+    if test and test.get('resume_id'):
+        resume = db.resumes.find_one({'_id': test.get('resume_id')}, {'filename': 1, 'storage_url': 1})
+        if resume:
+            resume_filename = resume.get('filename')
+            resume_url = resume.get('storage_url')
+    formatted['resume_filename'] = resume_filename
+    formatted['resume_url'] = resume_url
+
+    # Job info
+    job_title = 'General Assessment'
+    job_id = None
+    if test and test.get('job_id'):
+        job = db.jobs.find_one({'_id': test['job_id']})
+        if job:
+            job_title = job.get('title')
+            job_id = str(job['_id'])
+    formatted['job_id'] = job_id
+    formatted['job_title'] = job_title
+
+    # Interview info
+    interview = db.interviews.find_one({'test_id': result.get('test_id')}, {'decision': 1, 'score': 1})
+    formatted['interview_decision'] = interview.get('decision', 'Pending') if interview else 'Not Started'
+    formatted['interview_score'] = interview.get('score', 0) if interview else 0
+
+    return formatted
+
 
 @admin_bp.route('/settings', methods=['GET'])
 @token_required
 @admin_required
 def get_settings():
     try:
-        client = MongoClient(current_app.config['MONGODB_URI'])
-        db = client[current_app.config['DB_NAME']]
+        db = get_db()
         
         settings = db.settings.find_one()
         if not settings:
-            # Seed defaults
-            settings = {
-                'questions_per_test': 20,
-                'time_limit_minutes': 30,
-                'pass_percentage': 60,
-                'difficulty_mix': {'easy': 30, 'medium': 50, 'hard': 20},
-                'interview_question_count': 3,
-                'interview_language': 'English',
-                'enable_practice_interview': True
-            }
+            # Seed defaults from single source of truth
+            settings = dict(DEFAULT_SETTINGS)
             db.settings.insert_one(settings)
             
         settings['_id'] = str(settings['_id'])
         return jsonify({'settings': settings}), 200
         
     except Exception as e:
-        return jsonify({'message': f'Failed to retrieve settings: {str(e)}'}), 500
+        print(f"Error retrieving settings: {str(e)}")
+        return jsonify({'message': 'An internal error occurred while retrieving settings.'}), 500
 
 @admin_bp.route('/settings', methods=['PUT'])
 @token_required
@@ -78,8 +127,7 @@ def update_settings():
                 'hard': hard
             }
             
-        client = MongoClient(current_app.config['MONGODB_URI'])
-        db = client[current_app.config['DB_NAME']]
+        db = get_db()
         
         # Check if settings exists
         settings = db.settings.find_one()
@@ -98,7 +146,8 @@ def update_settings():
         }), 200
         
     except Exception as e:
-        return jsonify({'message': f'Failed to update settings: {str(e)}'}), 500
+        print(f"Error updating settings: {str(e)}")
+        return jsonify({'message': 'An internal error occurred while updating settings.'}), 500
 
 @admin_bp.route('/results', methods=['GET'])
 @token_required
@@ -109,51 +158,16 @@ def get_all_results():
         per_page = int(request.args.get('per_page', 10))
         skip = (page - 1) * per_page
         
-        client = MongoClient(current_app.config['MONGODB_URI'])
-        db = client[current_app.config['DB_NAME']]
+        db = get_db()
         
-        total_results = db.results.count_documents({})
+        # Find all non-practice test IDs
+        non_practice_test_ids = [t['_id'] for t in db.tests.find({'is_practice': {'$ne': True}}, {'_id': 1})]
         
-        # Join user details & resume details manually (simulate populate)
-        results = list(db.results.find().sort('submitted_at', -1).skip(skip).limit(per_page))
+        total_results = db.results.count_documents({'test_id': {'$in': non_practice_test_ids}})
         
-        formatted_results = []
-        for r in results:
-            user = db.users.find_one({'_id': r.get('user_id')}, {'name': 1, 'email': 1})
-            
-            # Find the test to get resume ID
-            test = db.tests.find_one({'_id': r.get('test_id')}, {'resume_id': 1})
-            resume_filename = "Deleted"
-            resume_url = None
-            if test:
-                resume = db.resumes.find_one({'_id': test.get('resume_id')}, {'filename': 1, 'storage_url': 1})
-                if resume:
-                    resume_filename = resume.get('filename')
-                    resume_url = resume.get('storage_url')
-                    
-            # Get interview decision and score
-            interview = db.interviews.find_one({'test_id': r.get('test_id')}, {'decision': 1, 'score': 1})
-            interview_decision = interview.get('decision', 'Pending') if interview else 'Not Started'
-            interview_score = interview.get('score', 0) if interview else 0
-            
-            formatted_results.append({
-                'result_id': str(r['_id']),
-                'test_id': str(r['test_id']),
-                'candidate': {
-                    'id': str(r['user_id']),
-                    'name': user.get('name') if user else 'Unknown',
-                    'email': user.get('email') if user else 'Unknown'
-                },
-                'resume_filename': resume_filename,
-                'resume_url': resume_url,
-                'score': r.get('score'),
-                'total': r.get('total'),
-                'percentage': r.get('percentage'),
-                'passed': r.get('passed'),
-                'interview_decision': interview_decision,
-                'interview_score': interview_score,
-                'submitted_at': r.get('submitted_at').isoformat() if r.get('submitted_at') else None
-            })
+        results = list(db.results.find({'test_id': {'$in': non_practice_test_ids}}).sort('submitted_at', -1).skip(skip).limit(per_page))
+        
+        formatted_results = [_format_result_record(db, r, include_candidate=True) for r in results]
             
         return jsonify({
             'results': formatted_results,
@@ -164,87 +178,72 @@ def get_all_results():
         }), 200
         
     except Exception as e:
-        return jsonify({'message': f'Failed to retrieve results: {str(e)}'}), 500
+        print(f"Error retrieving results: {str(e)}")
+        return jsonify({'message': 'An internal error occurred while retrieving results.'}), 500
 
 @admin_bp.route('/results/candidate/<candidate_id>', methods=['GET'])
 @token_required
 @admin_required
 def get_candidate_results(candidate_id):
     try:
-        client = MongoClient(current_app.config['MONGODB_URI'])
-        db = client[current_app.config['DB_NAME']]
+        db = get_db()
         
-        results = list(db.results.find({'user_id': ObjectId(candidate_id)}).sort('submitted_at', -1))
+        # Only return non-practice results for this candidate
+        non_practice_test_ids = [t['_id'] for t in db.tests.find({'user_id': ObjectId(candidate_id), 'is_practice': {'$ne': True}}, {'_id': 1})]
+        results = list(db.results.find({'user_id': ObjectId(candidate_id), 'test_id': {'$in': non_practice_test_ids}}).sort('submitted_at', -1))
         
-        formatted_results = []
-        for r in results:
-            test = db.tests.find_one({'_id': r.get('test_id')}, {'resume_id': 1})
-            resume_filename = "Deleted"
-            resume_url = None
-            if test:
-                resume = db.resumes.find_one({'_id': test.get('resume_id')}, {'filename': 1, 'storage_url': 1})
-                if resume:
-                    resume_filename = resume.get('filename')
-                    resume_url = resume.get('storage_url')
-                    
-            interview = db.interviews.find_one({'test_id': r.get('test_id')}, {'decision': 1, 'score': 1})
-            interview_decision = interview.get('decision', 'Pending') if interview else 'Not Started'
-            interview_score = interview.get('score', 0) if interview else 0
-                    
-            formatted_results.append({
-                'result_id': str(r['_id']),
-                'test_id': str(r['test_id']),
-                'score': r.get('score'),
-                'total': r.get('total'),
-                'percentage': r.get('percentage'),
-                'passed': r.get('passed'),
-                'resume_filename': resume_filename,
-                'resume_url': resume_url,
-                'interview_decision': interview_decision,
-                'interview_score': interview_score,
-                'submitted_at': r.get('submitted_at').isoformat() if r.get('submitted_at') else None
-            })
+        formatted_results = [_format_result_record(db, r, include_candidate=False) for r in results]
             
         return jsonify({'results': formatted_results}), 200
         
     except Exception as e:
-        return jsonify({'message': f'Failed to retrieve candidate results: {str(e)}'}), 500
+        print(f"Error retrieving candidate results: {str(e)}")
+        return jsonify({'message': 'An internal error occurred while retrieving candidate results.'}), 500
 
 @admin_bp.route('/dashboard', methods=['GET'])
 @token_required
 @admin_required
 def get_dashboard_stats():
     try:
-        client = MongoClient(current_app.config['MONGODB_URI'])
-        db = client[current_app.config['DB_NAME']]
+        db = get_db()
         
-        # Calculate stats
+        # Calculate stats (exclude practice tests)
+        non_practice_test_ids = [t['_id'] for t in db.tests.find({'is_practice': {'$ne': True}}, {'_id': 1})]
+        
         total_candidates = db.users.count_documents({'role': 'candidate'})
-        total_tests = db.tests.count_documents({})
-        total_completed = db.results.count_documents({})
+        total_tests = db.tests.count_documents({'is_practice': {'$ne': True}})
+        total_completed = db.results.count_documents({'test_id': {'$in': non_practice_test_ids}})
         
-        # Average Score
-        pipeline_avg = [{"$group": {"_id": None, "avg_percentage": {"$avg": "$percentage"}}}]
+        # Average Score (exclude practice)
+        pipeline_avg = [{"$match": {"test_id": {"$in": non_practice_test_ids}}}, {"$group": {"_id": None, "avg_percentage": {"$avg": "$percentage"}}}]
         avg_res = list(db.results.aggregate(pipeline_avg))
         avg_score = round(avg_res[0]['avg_percentage'], 2) if avg_res else 0.0
         
-        # Pass Rate
-        passed_count = db.results.count_documents({'passed': True})
+        # Pass Rate (exclude practice)
+        passed_count = db.results.count_documents({'test_id': {'$in': non_practice_test_ids}, 'passed': True})
         pass_rate = round((passed_count / total_completed) * 100, 2) if total_completed > 0 else 0.0
         
-        # Recent Results (last 5)
-        recent = list(db.results.find().sort('submitted_at', -1).limit(5))
+        # Recent Results — exclude practice (last 5)
+        recent = list(db.results.find({'test_id': {'$in': non_practice_test_ids}}).sort('submitted_at', -1).limit(5))
         recent_results = []
         for r in recent:
             user = db.users.find_one({'_id': r.get('user_id')}, {'name': 1, 'email': 1})
             interview = db.interviews.find_one({'test_id': r.get('test_id')}, {'decision': 1, 'score': 1})
             interview_decision = interview.get('decision', 'Pending') if interview else 'Not Started'
             interview_score = interview.get('score', 0) if interview else 0
+            # Get job details
+            job_title = 'General Assessment'
+            test = db.tests.find_one({'_id': r.get('test_id')})
+            if test and test.get('job_id'):
+                job = db.jobs.find_one({'_id': test['job_id']})
+                if job:
+                    job_title = job.get('title')
 
             recent_results.append({
                 'result_id': str(r['_id']),
                 'test_id': str(r['test_id']),
                 'candidate_name': user.get('name') if user else 'Unknown',
+                'job_title': job_title,
                 'percentage': r.get('percentage'),
                 'passed': r.get('passed'),
                 'interview_decision': interview_decision,
@@ -264,4 +263,5 @@ def get_dashboard_stats():
         }), 200
         
     except Exception as e:
-        return jsonify({'message': f'Failed to retrieve dashboard stats: {str(e)}'}), 500
+        print(f"Error retrieving dashboard stats: {str(e)}")
+        return jsonify({'message': 'An internal error occurred while retrieving dashboard stats.'}), 500

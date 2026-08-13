@@ -27,3 +27,7 @@ pip-delete-this-directory.txt
 .Trashes
 ehthumbs.db
 Thumbs.db
+
+# Archives and build bundles
+*.zip
+

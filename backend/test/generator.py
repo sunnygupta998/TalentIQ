@@ -1,24 +1,10 @@
 import google.generativeai as genai
-from groq import Groq
 import json
 from flask import current_app
+from utils.ai_clients import get_gemini_model, get_groq_client
 
-def _get_gemini_model():
-    """Returns a configured Gemini model, or None if key is missing."""
-    api_key = current_app.config.get('GEMINI_API_KEY')
-    if not api_key:
-        return None
-    genai.configure(api_key=api_key)
-    return genai.GenerativeModel('gemini-2.0-flash')
 
-def _get_groq_client():
-    """Returns a configured Groq client, or None if key is missing."""
-    api_key = current_app.config.get('GROQ_API_KEY')
-    if not api_key:
-        return None
-    return Groq(api_key=api_key)
-
-def _build_mcq_prompt(skills_analysis, settings):
+def _build_mcq_prompt(skills_analysis, settings, job_context=None):
     """Build the MCQ generation prompt from skills and settings."""
     questions_per_test = settings.get('questions_per_test', 20)
     difficulty_mix = settings.get('difficulty_mix', {'easy': 30, 'medium': 50, 'hard': 20})
@@ -36,18 +22,32 @@ def _build_mcq_prompt(skills_analysis, settings):
     experience_years = skills_analysis.get('experience_years', 2)
     suggested_topics = ", ".join(skills_analysis.get('suggested_topics', []))
 
+    job_instruction = ""
+    if job_context:
+        job_title = job_context.get('title', 'Software Engineer')
+        job_tech = ", ".join(job_context.get('technologies', []))
+        job_exp = job_context.get('experience_level', 'Any')
+        job_instruction = (
+            f"CRITICAL JOB CONTEXT:\n"
+            f"You are hiring for the role of '{job_title}'. The required technologies for this job are: {job_tech}.\n"
+            f"The target experience level for this job is: {job_exp}.\n"
+            f"Ensure the generated questions strictly test the candidate's proficiency in the required job technologies ({job_tech}) "
+            f"and adapt the difficulty to the target experience level ({job_exp}), while also factoring in the candidate's resume skills.\n\n"
+        )
+
     return (
         "You are an expert technical interviewer. Your task is to generate high-quality, professional multiple-choice questions (MCQs) "
         "to test a candidate's technical skills.\n\n"
-        f"Candidate Domain: {domain}\n"
-        f"Candidate Experience Level: {experience_years} years\n"
-        f"Candidate Skills: {skills_str}\n"
-        f"Suggested Topics: {suggested_topics}\n\n"
+        f"{job_instruction}"
+        f"Candidate Resume Domain: {domain}\n"
+        f"Candidate Resume Experience Level: {experience_years} years\n"
+        f"Candidate Resume Skills: {skills_str}\n"
+        f"Resume Suggested Topics: {suggested_topics}\n\n"
         f"You must generate EXACTLY {questions_per_test} questions in total with the following difficulty breakdown:\n"
         f"- {easy_count} Easy questions\n"
         f"- {medium_count} Medium questions\n"
         f"- {hard_count} Hard questions\n\n"
-        "Ensure all questions are directly relevant to the candidate's skills and the suggested topics. "
+        "Ensure all questions are directly relevant to the candidate's skills AND the job requirements. "
         "For each question, provide 4 options (A, B, C, D), indicate the correct answer, give a clear explanation, and categorize it by skill and difficulty.\n\n"
         "You must return ONLY a valid JSON object. Do not include any introductory or concluding text, and do not use markdown code block wrappers (like ```json). "
         "The JSON object must have exactly the following structure:\n"
@@ -73,7 +73,7 @@ def _build_mcq_prompt(skills_analysis, settings):
 
 def _generate_with_gemini(prompt):
     """Try generating questions with Gemini (higher quality)."""
-    model = _get_gemini_model()
+    model = get_gemini_model()
     if not model:
         raise ValueError("GEMINI_API_KEY not configured, skipping to Groq.")
     
@@ -89,7 +89,7 @@ def _generate_with_gemini(prompt):
 
 def _generate_with_groq(prompt):
     """Fallback: generate questions with Groq Llama (ultra-fast)."""
-    client = _get_groq_client()
+    client = get_groq_client()
     if not client:
         raise ValueError("GROQ_API_KEY not configured either. Cannot generate questions.")
     
@@ -125,12 +125,12 @@ def _get_fallback_questions(questions_per_test):
         })
     return fallback_questions
 
-def generate_questions(skills_analysis, settings):
+def generate_questions(skills_analysis, settings, job_context=None):
     """
     Generates MCQ questions using AI. Tries Gemini first for quality,
     falls back to Groq if Gemini hits rate limits or errors.
     """
-    prompt = _build_mcq_prompt(skills_analysis, settings)
+    prompt = _build_mcq_prompt(skills_analysis, settings, job_context)
     questions_per_test = settings.get('questions_per_test', 20)
     
     # Try Gemini first
