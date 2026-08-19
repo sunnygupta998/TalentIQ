@@ -64,6 +64,12 @@ def create_app():
     except Exception as e:
         print(f"Error seeding default settings: {str(e)}")
         
+    # Health Check
+    @app.route('/api/health', methods=['GET'])
+    @app.route('/', methods=['GET'])
+    def health_check():
+        return jsonify({'status': 'ok', 'service': 'talentiq-backend'}), 200
+
     # Error Handlers
     @app.errorhandler(404)
     def page_not_found(e):
