@@ -106,7 +106,7 @@ def generate_first_question(resume_skills, domain, language='English', job_conte
     try:
         response = client.chat.completions.create(
             messages=[{"role": "system", "content": system_prompt}],
-            model="llama-3.3-70b-versatile",
+            model="openai/gpt-oss-120b",
             temperature=0.7,
             max_completion_tokens=500
         )
@@ -152,7 +152,7 @@ def generate_next_question(transcript, language='English', job_context=None):
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": f"Transcript:\n{formatted_transcript}\n\nGenerate your next response/question:"}
             ],
-            model="llama-3.3-70b-versatile",
+            model="openai/gpt-oss-120b",
             temperature=0.6,
             max_completion_tokens=500
         )
@@ -190,7 +190,7 @@ def _evaluate_with_groq(formatted_transcript, system_prompt):
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": f"Interview Transcript:\n{formatted_transcript}"}
         ],
-        model="llama-3.3-70b-versatile",
+        model="openai/gpt-oss-120b",
         temperature=0.3,
         max_completion_tokens=1000,
         response_format={"type": "json_object"}

@@ -64,7 +64,7 @@ def _analyze_with_groq(resume_text):
             {"role": "system", "content": RESUME_SYSTEM_PROMPT},
             {"role": "user", "content": f"Here is the resume text to analyze:\n\n{resume_text}"}
         ],
-        model="llama-3.3-70b-versatile",
+        model="openai/gpt-oss-120b",
         temperature=0.3,
         max_completion_tokens=4096,
         response_format={"type": "json_object"}

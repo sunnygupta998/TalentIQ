@@ -99,7 +99,7 @@ def handle_submit_audio(data):
 
         stream = groq_client.chat.completions.create(
             messages=messages,
-            model="llama-3.3-70b-versatile",
+            model="openai/gpt-oss-120b",
             temperature=0.5,
             max_completion_tokens=200,
             stream=True # ENABLE STREAMING
