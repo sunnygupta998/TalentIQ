@@ -98,7 +98,7 @@ def _generate_with_groq(prompt):
             {"role": "system", "content": prompt},
             {"role": "user", "content": "Generate the technical MCQ question set now."}
         ],
-        model="openai/gpt-oss-120b",
+        model="llama-3.3-70b-versatile",
         temperature=0.5,
         max_completion_tokens=4096,
         response_format={"type": "json_object"}

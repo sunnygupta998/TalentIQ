@@ -72,6 +72,16 @@ const CandidateDashboard = () => {
     return `${Math.round(totalPercentage / completed.length)}%`;
   };
 
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setSelectedResume(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
   if (loading) {
     return (
       <div className="spinner-container">
@@ -157,6 +167,14 @@ const CandidateDashboard = () => {
                       <button onClick={() => setSelectedResume(res)} className="btn btn-secondary btn-sm">
                         View Skills
                       </button>
+                      <button 
+                        onClick={() => handleGenerateTest(res._id)} 
+                        disabled={generatingTest}
+                        className="btn btn-accent btn-sm"
+                        style={{ display: 'flex', alignItems: 'center', gap: '4px' }}
+                      >
+                        <FiZap /> {generatingTest ? 'Generating...' : 'Generate Test'}
+                      </button>
                       <button onClick={() => handleDelete(res._id)} className="btn btn-secondary btn-sm" style={{ color: 'var(--error)', borderColor: 'var(--error)' }}>
                         <FiTrash2 />
                       </button>
@@ -239,12 +257,14 @@ const CandidateDashboard = () => {
 
       {/* Skills Modal */}
       {selectedResume && (
-        <div className="modal-overlay" onClick={() => setSelectedResume(null)} style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.7)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <div className="modal-content glass-card" onClick={e => e.stopPropagation()} style={{ width: '90%', maxWidth: '800px', maxHeight: '90vh', overflowY: 'auto', position: 'relative', padding: '2rem' }}>
-            <button onClick={() => setSelectedResume(null)} style={{ position: 'absolute', top: '1rem', right: '1rem', background: 'transparent', border: 'none', color: 'white', fontSize: '1.5rem', cursor: 'pointer' }}>
-              <FiX />
-            </button>
-            <h2 style={{ marginBottom: '1.5rem' }}>Resume Analysis: {selectedResume.filename}</h2>
+        <div className="modal-overlay" onClick={() => setSelectedResume(null)}>
+          <div className="modal-content glass-card" onClick={e => e.stopPropagation()}>
+            <div className="modal-header-row">
+              <h2>Resume Analysis: {selectedResume.filename}</h2>
+              <button className="modal-close-btn" onClick={() => setSelectedResume(null)} aria-label="Close modal">
+                <FiX />
+              </button>
+            </div>
             <SkillsRadar skillsAnalysis={selectedResume.skills_analysis} />
           </div>
         </div>

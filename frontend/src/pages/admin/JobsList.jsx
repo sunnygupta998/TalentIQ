@@ -60,6 +60,16 @@ const JobsList = () => {
     setShowModal(true);
   };
 
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape' && showModal) {
+        handleCloseModal();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [showModal]);
+
   const handleCloseModal = () => {
     setShowModal(false);
     setEditingJob(null);
@@ -163,8 +173,8 @@ const JobsList = () => {
       </div>
 
       {showModal && (
-        <div className="modal-overlay">
-          <div className="modal-content job-modal">
+        <div className="modal-overlay" onClick={handleCloseModal}>
+          <div className="modal-content job-modal" onClick={e => e.stopPropagation()}>
             <div className="modal-header">
               <h2>{editingJob ? 'Edit Job' : 'Create Job Posting'}</h2>
               <button className="close-btn" onClick={handleCloseModal}><FiX /></button>
